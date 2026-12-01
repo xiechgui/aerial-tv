@@ -85,7 +85,7 @@ object Updates {
     private var checker: UpdateCheck? = null
 
     fun init(context: Context) {
-        if (started) return
+        if (started || !canInstall(context)) return
         started = true
         appContext = context.applicationContext
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

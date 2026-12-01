@@ -20,9 +20,21 @@ jobs:
           cache: gradle
       - name: Build Standard, Guard and Lite APKs
         run: ./gradlew --no-daemon assembleStandardRelease assembleGuardRelease :lite:assembleRelease
+      - name: Verify APK identities
+        run: |
+          aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          verify() {
+            local apk="$1" package="$2" label="$3" badging
+            badging=$("$aapt2" dump badging "$apk")
+            grep -F "package: name='$package' " <<< "$badging"
+            grep -Fx "application-label:'$label'" <<< "$badging"
+          }
+          verify app/build/outputs/apk/standard/release/app-standard-release.apk io.github.xiechgui.aerialtv "Aerial Custom"
+          verify app/build/outputs/apk/guard/release/app-guard-release.apk io.github.xiechgui.aerialtv "Aerial Custom"
+          verify lite/build/outputs/apk/release/lite-release.apk io.github.xiechgui.aerialtv.lite "Aerial Custom Lite"
       - uses: actions/upload-artifact@v7
         with:
-          name: aerial-apks
+          name: aerial-custom-apks
           path: |
             app/build/outputs/apk/standard/release/*.apk
             app/build/outputs/apk/guard/release/*.apk

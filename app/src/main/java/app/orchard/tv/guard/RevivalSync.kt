@@ -17,6 +17,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import app.orchard.tv.R
 
 /**
  * Brings Home Guard back after the firmware kills Aerial, where the notification listener cannot.
@@ -40,11 +41,11 @@ object RevivalSync {
         // Accounts live in credential storage.
         if (!GuardSetup.isUserUnlocked(context)) return
         runCatching {
-            // Normally app.orchard.tv; an isolated test build must not share the owner's account.
+            // Match the account type declared in the sync and authenticator resources.
             val accountType = context.packageName
             val accounts = AccountManager.get(context)
             val account = accounts.getAccountsByType(accountType).firstOrNull()
-                ?: Account("Aerial", accountType).also {
+                ?: Account(context.getString(R.string.app_name), accountType).also {
                     if (!accounts.addAccountExplicitly(it, null, null)) return
                     Log.i(TAG, "added the account that lets the sync framework revive Aerial")
                 }

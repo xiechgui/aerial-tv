@@ -10,8 +10,9 @@
 #
 # The APK comes from the latest release (aerial.qust.me's copy, else GitHub): needs adb, curl
 # and unzip to check the download (and python3 on TCL TVs).
-#   BUILD=1        build it from this checkout instead (JDK 17 + Android SDK)
+#   BUILD=1        build and side-load Aerial Custom (JDK 17 + Android SDK)
 #   APK_FILE=<apk> install this file instead
+#   AERIAL_CUSTOM=1 APK_FILE=<apk>  side-load a fork APK without changing the TV's Home setup
 #   STAY_CONNECTED=1  stay connected to the TV afterwards (otherwise adb lets go of it at the end)
 #
 # Takeover, gentlest first. Nothing is uninstalled or disabled:
@@ -37,6 +38,14 @@ command -v adb >/dev/null || { echo "adb not found. macOS: brew install android-
 FLAVOR="${1:-standard}"
 case "$FLAVOR" in standard|guard|repair|lite) ;; *) echo "flavor must be standard, guard or lite (or repair)" >&2; exit 1 ;; esac
 PKG=app.orchard.tv
+CUSTOM=0
+if [ "${BUILD:-0}" = 1 ] || [ "${AERIAL_CUSTOM:-0}" = 1 ]; then
+  CUSTOM=1
+  if [ "$FLAVOR" = repair ] || { [ "${BUILD:-0}" != 1 ] && [ -z "${APK_FILE:-}" ]; }; then
+    echo "For Aerial Custom, use BUILD=1 or supply a custom APK with APK_FILE. The official repair and download modes are separate." >&2
+    exit 1
+  fi
+fi
 GUARD="$PKG/$PKG.guard.HomeGuardService"
 
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
@@ -44,6 +53,21 @@ if [ "${BUILD:-0}" = 1 ]; then
   export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 17 2>/dev/null || echo /opt/homebrew/opt/openjdk@17)}"
   [ -f local.properties ] || echo "sdk.dir=$ANDROID_HOME" > local.properties
 fi
+
+verify_custom_apk() {
+  [ "$CUSTOM" = 1 ] && [ -n "${APK_FILE:-}" ] || return 0
+  local expected=$1 aapt2 badging
+  aapt2=$(command -v aapt2 || { ls "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1; } || true)
+  if [ -z "$aapt2" ]; then
+    echo "Android SDK build-tools (aapt2) are needed to verify the package in APK_FILE." >&2
+    return 1
+  fi
+  badging=$("$aapt2" dump badging "$APK_FILE") || return 1
+  if ! grep -Fq "package: name='$expected' " <<< "$badging"; then
+    echo "APK_FILE does not contain the expected package: $expected" >&2
+    return 1
+  fi
+}
 
 case "$TV" in *:*) SERIAL="$TV" ;; *) SERIAL="$TV:5555" ;; esac
 export ANDROID_SERIAL="$SERIAL"
@@ -199,6 +223,10 @@ SDK=$(adb shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r')
 # again on 1.85 in two boots of three). The guard build declares no Home and boots (#688; 1.82-guard
 # by a reporter on a Projector 4).
 if [ "$FLAVOR" = standard ] && [ "$(adb shell getprop ro.product.model 2>/dev/null | tr -d '\r')" = mt5873 ]; then
+  if [ "$CUSTOM" = 1 ] && [ -n "${APK_FILE:-}" ]; then
+    echo "This projector can hang at boot with a launcher build. Use the Guard APK and pass guard." >&2
+    exit 1
+  fi
   echo "This projector hangs at boot with a launcher build (issue #684): installing the guard build instead."
   FLAVOR=guard
 fi
@@ -213,6 +241,7 @@ if [ "$OLD_ANDROID" = 1 ] && [ -n "${1:-}" ] && [ "$FLAVOR" != lite ]; then
   exit 1
 fi
 if [ "$FLAVOR" = lite ] || [ "$OLD_ANDROID" = 1 ]; then
+  verify_custom_apk io.github.xiechgui.aerialtv.lite
   LITE=app.orchard.tv.lite
   [ "$FLAVOR" = lite ] || echo "This TV runs Android $(adb shell getprop ro.build.version.release | tr -d '\r'): installing Aerial Lite, the version for Android 4.0-4.4 (first release, a beta)."
   if [ -n "${APK_FILE:-}" ]; then APK=$APK_FILE
@@ -224,6 +253,10 @@ if [ "$FLAVOR" = lite ] || [ "$OLD_ANDROID" = 1 ]; then
   OUT=$(adb install -r "$APK" 2>&1 | tr -d '\r') || true
   echo "$OUT" | tail -n 2
   echo "$OUT" | grep -q Success || { echo "Installing failed. Copy the APK to a USB drive and open it with the TV's file manager, or see https://aerial.qust.me/agent.md" >&2; exit 1; }
+  if [ "$CUSTOM" = 1 ]; then
+    echo "Aerial Custom Lite installed. Open it from the TV's app list."
+    exit 0
+  fi
   # Brightness on TVs that keep it in a secure or global setting (Xiaomi picture_backlight).
   # Android 4.0 cannot grant it from the shell; the slider then opens the TV's picture settings.
   adb shell pm grant "$LITE" android.permission.WRITE_SECURE_SETTINGS >/dev/null 2>&1 || true
@@ -321,7 +354,8 @@ install_apk() {
   adb install -r "$apk" 2>&1
 }
 
-BEFORE=$(installed_code)
+verify_custom_apk io.github.xiechgui.aerialtv
+if [ "$CUSTOM" != 1 ]; then BEFORE=$(installed_code); fi
 APK=$(build "$FLAVOR")
 echo "Installing $APK"
 # Some firmwares exit 0 on a failed install (TCL p331, Android 5.1: "Failure [INSTALL_PARSE_FAILED_
@@ -329,6 +363,12 @@ echo "Installing $APK"
 # Catch a nonzero exit here so errexit does not skip the fallback and error explanations below.
 RC=0
 OUT=$(install_apk "$APK") || RC=$?
+if [ "$CUSTOM" = 1 ]; then
+  printf '%s\n' "$OUT"
+  if [ "$RC" -ne 0 ] || ! printf '%s\n' "$OUT" | grep -q Success; then exit 1; fi
+  echo "Aerial Custom installed. Open it from the TV's app list."
+  exit 0
+fi
 if [ "$RC" -ne 0 ] || ! printf '%s\n' "$OUT" | grep -q Success; then
   echo "$OUT" >&2
   case "$OUT" in

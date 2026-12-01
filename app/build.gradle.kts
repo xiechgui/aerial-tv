@@ -15,7 +15,9 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.orchard.tv"
+        val customPackage = "io.github.xiechgui.aerialtv"
+        applicationId = customPackage
+        resValue("string", "revival_account_type", customPackage)
         // Android 5.0. Compose 1.10 and later need 6.0, so the Compose BOM below stays on 1.9.
         minSdk = 21
         targetSdk = 34
